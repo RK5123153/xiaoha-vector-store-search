@@ -16,6 +16,11 @@ springdoc:
   default-produces-media-type: application/json
 
 app:
+  model:
+    # 是否启用备用对话模型（MiniMax 拒收 / 服务端出错时自动切换）。
+    # 默认关闭：项目里的百炼 API Key 是给向量模型用的，额度有限，不要拿来做对话。
+    # 要启用的话，另外在 spring.ai.openai.chat.model 里指定一个可用的对话模型。
+    fallback-enabled: false
   embedding-index:
     enabled: true # 启动时把文档写入 Redis（固定 id，重复启动只覆盖不追加）
     # 启动时灌入哪些格式：txt/json/md/html/pdf/word/ppt/all，多个用逗号分隔
@@ -44,10 +49,12 @@ app:
   searxng: # SearXNG 搜索引擎配置
     url: http://192.168.100.101:8888/search # SearXNG 服务的 API 端点地址
     count: 50                # 每次从搜索结果中，提取的最大数量（也是接口返回条数的上限）
-    # 聚合的搜索引擎，多个用逗号分隔。留空 = 用 SearXNG 默认的全部已启用引擎，
-    # 这样在 SearXNG 界面里勾选新引擎后这边不用改；
-    # 想固定用哪几个（比如跳过墙掉的）就写死，如 bing,360search
-    engines: ""
+    # 聚合的搜索引擎，多个用逗号分隔。
+    # 留空 = 用 SearXNG 默认的全部已启用引擎（在 SearXNG 界面勾选新引擎后这边不用改），
+    # 但启用得越多，墙掉的引擎带来的超时等待越久 —— 实测启用十几个引擎时，
+    # 每次搜索都要等一堆连不上的引擎超时，耗时翻倍还经常 0 结果。
+    # 这里只留实测可用的：GET /network/engines 能看到每个引擎的实时状态，按它来定。
+    engines: bing,abcnyheter
     language: zh-CN          # 搜索语言
     safesearch: 0            # 0-关闭 1-中等 2-严格
   network: # 联网搜索增强参数（抓网页正文，拼增强提示词）
@@ -94,6 +101,12 @@ spring:
           # 注意：Redis 索引的向量维度在 FT.CREATE 时固定，修改此处后必须先删除旧索引再重启
           #   redis-cli FT.DROPINDEX xiaoha-ai-index
           dimensions: 1024
+      # 说明：这里的百炼 API Key 只用于向量模型（embedding），额度有限，不要拿来做对话。
+      # 对话模型统一走 MiniMax（见 spring.ai.anthropic）。
+      # 如果以后想给「联网搜索」加一个备用对话模型（MiniMax 内容审核拒收时兜底），
+      # 配一个单独的 chat 节点即可，FallbackChatModel 会自动接管：
+      #   chat:
+      #     model: qwen-turbo
 
     # 对话大模型：MiniMax。走 Anthropic 兼容接口，base-url 换成 MiniMax 官方域名即可。
     # 用环境变量注入，key 不落到代码库里：MINIMAX_API_KEY / ANTHROPIC_BASE_URL

@@ -48,6 +48,11 @@ public class SearXNGServiceImpl implements SearXNGService {
      */
     private static final String ENGINE_OK = "正常";
 
+    /**
+     * 搜索失败后重试前的等待时间（毫秒）。
+     */
+    private static final long RETRY_DELAY_MILLIS = 1000;
+
     private final OkHttpClient okHttpClient;
     private final JsonMapper jsonMapper;
     private final SearXNGProperties properties;
@@ -71,12 +76,25 @@ public class SearXNGServiceImpl implements SearXNGService {
         int maxCount = resolveCount(limit);
 
         SearchResponse response = doSearch(query);
+        // 一条结果都没有，但有引擎报错 —— 这不是「没搜到」，是搜索引擎挂了。
+        // 引擎超时大多是服务端出网的抖动（偶发），重试一次往往就好了
+        if (response.results().isEmpty() && hasFailedEngine(response.engineStatus())) {
+            // 重试时只带上第一次真正出结果的引擎：
+            // SearXNG 连续失败会把引擎标记为 Suspended（熔断），
+            // 再带着这些引擎重试，等于又白等一轮超时
+            String working = workingEngines(response.engineStatus());
+            log.warn("## SearXNG 搜索[{}] 没有结果且引擎不可用，重试一次（只保留可用引擎：{}）：{}",
+                    query, working == null ? "全部" : working, response.engineStatus());
+            sleep(RETRY_DELAY_MILLIS);
+            response = doSearch(query, working);
+        }
+
         List<SearchResult> results = response.results().stream()
                 .sorted(Comparator.comparingDouble((SearchResult r) -> r.score() == null ? 0.0 : r.score()).reversed())
                 .limit(maxCount)
                 .toList();
 
-        // 一条结果都没有，但有引擎报错 —— 这不是「没搜到」，是搜索引擎挂了，得让调用方知道
+        // 重试之后还是没有结果，才算真的搜不到
         if (results.isEmpty() && hasFailedEngine(response.engineStatus())) {
             throw new SearXNGException("没有搜到结果，且以下搜索引擎不可用：" + failedEngines(response.engineStatus()));
         }
@@ -107,8 +125,19 @@ public class SearXNGServiceImpl implements SearXNGService {
      * 执行一次搜索，返回结果和各引擎的可用状态。
      */
     private SearchResponse doSearch(String query) {
+        return doSearch(query, null);
+    }
+
+    /**
+     * 执行一次搜索，可指定只用某几个引擎。
+     *
+     * @param query         搜索关键词
+     * @param enginesOverride 只用这些引擎，为 null 时用配置里的
+     * @return 搜索结果与引擎状态
+     */
+    private SearchResponse doSearch(String query, String enginesOverride) {
         Request request = new Request.Builder()
-                .url(buildUrl(query))
+                .url(buildUrl(query, enginesOverride))
                 .get()
                 .header("Accept", "application/json")
                 .build();
@@ -123,8 +152,12 @@ public class SearXNGServiceImpl implements SearXNGService {
      * 拼接 SearXNG 搜索地址。
      * <p>
      * 用 HttpUrl 的 Builder 而不是自己拼字符串：关键词里的中文、空格、& 都会被自动编码。
+     *
+     * @param query          搜索关键词
+     * @param enginesOverride 只用这些引擎，为 null 时用配置里的
+     * @return 搜索地址
      */
-    private HttpUrl buildUrl(String query) {
+    private HttpUrl buildUrl(String query, String enginesOverride) {
         if (!StringUtils.hasText(properties.url())) {
             throw new SearXNGException("SearXNG 地址未配置（app.searxng.url）");
         }
@@ -138,11 +171,12 @@ public class SearXNGServiceImpl implements SearXNGService {
         HttpUrl.Builder builder = baseUrl.newBuilder()
                 .addQueryParameter("q", query) // 搜索关键词
                 .addQueryParameter("format", "json"); // 指定返回 JSON 格式
-        if (StringUtils.hasText(properties.engines())) {
+        String engines = enginesOverride != null ? enginesOverride : properties.engines();
+        if (StringUtils.hasText(engines)) {
             // 只聚合指定引擎；SearXNG 里没启用（或没装）的引擎会被自动忽略。
             // engines 留空时不传这个参数 —— 相当于用 SearXNG 的默认引擎集，
             // 这样在 SearXNG 界面里勾选新引擎后，代码这边不用改。
-            builder.addQueryParameter("engines", properties.engines());
+            builder.addQueryParameter("engines", engines);
         }
         if (StringUtils.hasText(properties.language())) {
             builder.addQueryParameter("language", properties.language());
@@ -254,11 +288,33 @@ public class SearXNGServiceImpl implements SearXNGService {
         return engineStatus.values().stream().anyMatch(status -> !ENGINE_OK.equals(status));
     }
 
+    /**
+     * 挑出真正出了结果的引擎。
+     *
+     * @param engineStatus 引擎状态
+     * @return 引擎名（逗号分隔）；一个都没成功时返回 null，表示保持原样
+     */
+    private String workingEngines(Map<String, String> engineStatus) {
+        String working = engineStatus.entrySet().stream()
+                .filter(entry -> ENGINE_OK.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.joining(","));
+        return working.isBlank() ? null : working;
+    }
+
     private String failedEngines(Map<String, String> engineStatus) {
         return engineStatus.entrySet().stream()
                 .filter(entry -> !ENGINE_OK.equals(entry.getValue()))
                 .map(entry -> entry.getKey() + "(" + entry.getValue() + ")")
                 .collect(Collectors.joining(", "));
+    }
+
+    private void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

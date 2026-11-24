@@ -1,14 +1,17 @@
 package com.quanxiaoha.vector.store.controller;
 
+import com.quanxiaoha.vector.store.advisor.NetworkSearchAdvisor;
 import com.quanxiaoha.vector.store.config.NetworkSearchProperties;
 import com.quanxiaoha.vector.store.exception.SearXNGException;
 import com.quanxiaoha.vector.store.model.SearchResult;
 import com.quanxiaoha.vector.store.service.NetworkSearchAssistantService;
 import com.quanxiaoha.vector.store.service.SearchResultContentFetcherService;
 import com.quanxiaoha.vector.store.service.SearXNGService;
+import com.quanxiaoha.vector.store.util.ModelErrors;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,14 +44,19 @@ public class NetworkSearchController {
     private final NetworkSearchAssistantService assistantService;
     private final SearchResultContentFetcherService contentFetcherService;
     private final NetworkSearchProperties networkProperties;
+    private final NetworkSearchAdvisor networkSearchAdvisor;
+    private final ChatClient chatClient;
 
     public NetworkSearchController(SearXNGService searXNGService, NetworkSearchAssistantService assistantService,
                                    SearchResultContentFetcherService contentFetcherService,
-                                   NetworkSearchProperties networkProperties) {
+                                   NetworkSearchProperties networkProperties, NetworkSearchAdvisor networkSearchAdvisor,
+                                   ChatClient chatClient) {
         this.searXNGService = searXNGService;
         this.assistantService = assistantService;
         this.contentFetcherService = contentFetcherService;
         this.networkProperties = networkProperties;
+        this.networkSearchAdvisor = networkSearchAdvisor;
+        this.chatClient = chatClient;
     }
 
     /**
@@ -157,6 +165,31 @@ public class NetworkSearchController {
             @RequestParam(value = "message") String message) {
         List<SearchResult> pages = assistantService.searchPages(message);
         return assistantService.buildPrompt(message, pages);
+    }
+
+    /**
+     * 联网搜索流式对话（Advisor 版）。
+     * <p>
+     * 和 {@code /network/askStream} 的区别：这里把「联网搜索 → 提示词增强」
+     * 交给自定义的 {@link NetworkSearchAdvisor} 去做，
+     * 写起来更接近 Spring AI 的用法 —— 业务代码里只关心「问什么」，
+     * 「要不要联网、怎么联网」交给 Advisor 决定。
+     *
+     * @param message 用户问题
+     * @return 逐段返回的大模型回答
+     */
+    @GetMapping(value = "/chat", produces = "text/html;charset=utf-8")
+    @Operation(summary = "联网搜索流式对话（Advisor）", description = "通过自定义 Advisor 在调用大模型前完成联网搜索与提示词增强")
+    public Flux<String> chat(
+            @Parameter(description = "用户问题", example = "杨洋最新上映的剧叫什么")
+            @RequestParam(value = "message") String message) {
+        return chatClient.prompt()
+                .user(message) // 原始提示词，Advisor 会把它换成增强后的
+                .advisors(networkSearchAdvisor) // 使用自定义的联网搜索 Advisor
+                .stream()
+                .content()
+                // 抓回来的网页内容可能触发模型侧的内容审核，别把 500 + 栈直接甩给前端
+                .onErrorResume(e -> Flux.just(ModelErrors.friendlyMessage(e)));
     }
 
     /**

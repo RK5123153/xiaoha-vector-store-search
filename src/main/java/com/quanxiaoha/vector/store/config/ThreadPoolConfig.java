@@ -72,4 +72,31 @@ public class ThreadPoolConfig {
         return executor;
     }
 
+    /**
+     * Spring MVC 异步处理线程池（流式接口用）。
+     * <p>
+     * <b>为什么必须显式配</b>：Spring MVC 找异步执行器用的是
+     * {@code getBeanProvider(AsyncTaskExecutor.class).getIfUnique()} ——
+     * <b>必须全局唯一</b>。而本类已经定义了两个 {@code ThreadPoolTaskExecutor}，
+     * 于是「唯一」不成立，MVC 就退回到默认的 {@code SimpleAsyncTaskExecutor}：
+     * <b>每个请求新建一个线程</b>，并发一上来就是灾难。
+     * （Spring Boot 启动日志会警告：
+     * {@code Performing asynchronous handling through the default Spring MVC SimpleAsyncTaskExecutor}）
+     * <p>
+     * 真正的修法是显式告诉 MVC 用哪个 —— 见 {@link WebMvcAsyncConfig}。
+     *
+     * @return 线程池
+     */
+    @Bean("mvcAsyncExecutor")
+    public ThreadPoolTaskExecutor mvcAsyncExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(10); // 流式接口并发不高，10 个足够
+        executor.setMaxPoolSize(50);
+        executor.setQueueCapacity(200);
+        executor.setKeepAliveSeconds(120);
+        executor.setThreadNamePrefix("mvc-async-"); // 线程名前缀（便于监控）
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        return executor;
+    }
+
 }

@@ -6,6 +6,7 @@ import com.quanxiaoha.vector.store.model.SearchResult;
 import com.quanxiaoha.vector.store.service.NetworkSearchAssistantService;
 import com.quanxiaoha.vector.store.service.SearchResultContentFetcherService;
 import com.quanxiaoha.vector.store.service.SearXNGService;
+import com.quanxiaoha.vector.store.util.ModelErrors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -119,12 +120,18 @@ public class NetworkSearchAssistantServiceImpl implements NetworkSearchAssistant
         }
         String prompt = buildPrompt(question, pages);
         log.info("## 增强提示词长度：{} 字符", prompt.length());
-        String answer = chatClient.prompt()
-                .user(prompt) // 模板里已经包含「用户问题 + 上下文 + 任务要求」
-                .call()
-                .content();
-        // 模型偶尔会返回空内容，这时给个说明，别让调用方拿到一个空 body
-        return answer == null || answer.isBlank() ? EMPTY_ANSWER_MESSAGE : answer;
+        try {
+            String answer = chatClient.prompt()
+                    .user(prompt) // 模板里已经包含「用户问题 + 上下文 + 任务要求」
+                    .call()
+                    .content();
+            // 模型偶尔会返回空内容，这时给个说明，别让调用方拿到一个空 body
+            return answer == null || answer.isBlank() ? EMPTY_ANSWER_MESSAGE : answer;
+        } catch (Exception e) {
+            // 抓回来的网页内容是「不可控输入」，模型侧的内容审核可能直接拒收；
+            // 这种失败翻译成一句人话，比抛 500 + 一屏栈友好得多
+            return ModelErrors.friendlyMessage(e);
+        }
     }
 
     @Override
@@ -139,7 +146,8 @@ public class NetworkSearchAssistantServiceImpl implements NetworkSearchAssistant
         return chatClient.prompt()
                 .user(prompt)
                 .stream()
-                .content();
+                .content()
+                .onErrorResume(e -> Flux.just(ModelErrors.friendlyMessage(e)));
     }
 
     /**
