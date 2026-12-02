@@ -5,7 +5,20 @@ target/
 !**/src/test/**/target/
 
 ### 本地敏感配置（API Key 等） ###
+# application.yaml 里只写 ${ENV_VAR} 占位符，真正的 Key 放在 application-local.yaml。
+# 下面这些文件都不入库，务必不要用 git add -f 强行提交。
 src/main/resources/application-local.yaml
+src/main/resources/application-local.*.yaml
+src/main/resources/application-local.*.yml
+# 兜底：任何 *.local.yaml / *.local.yml 一律忽略
+*.local.yaml
+*.local.yml
+# 环境变量文件
+.env
+.env.*
+# 例外：模板文件（application-local.yaml.example）要入库
+!*.local.yaml.example
+!*.local.yml.example
 
 ### STS ###
 .apt_generated

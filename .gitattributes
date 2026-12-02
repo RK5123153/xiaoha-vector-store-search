@@ -1,2 +1,6 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+
+# Shell 脚本必须用 LF，否则 Windows 上 shebang 会变成 "bash\r" 导致钩子执行失败
+.githooks/** text eol=lf
+*.sh text eol=lf

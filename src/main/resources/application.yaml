@@ -93,7 +93,7 @@ spring:
       # 若业务空间已授权本账号调用模型，可切换为空间专属域名：
       #   https://ws-oi5air7biu557n9.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
       base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-      api-key: ${DASHSCOPE_API_KEY:} # 优先取环境变量；本地默认值见 application-local.yaml
+      api-key: ${DASHSCOPE_API_KEY:} # 仓库里只存占位符，真实 Key 见 application-local.yaml（已被 .gitignore 忽略）
       embedding:
         model: qwen3.7-text-embedding # 百炼当前最强文本向量模型，指令遵循较 text-embedding-v4 提升 16.4%
         options:
@@ -109,10 +109,12 @@ spring:
       #     model: qwen-turbo
 
     # 对话大模型：MiniMax。走 Anthropic 兼容接口，base-url 换成 MiniMax 官方域名即可。
-    # 用环境变量注入，key 不落到代码库里：MINIMAX_API_KEY / ANTHROPIC_BASE_URL
+    # 用环境变量注入，key 不落到代码库里：MINIMAX_API_KEY / MINIMAX_BASE_URL
+    # 这里刻意不读 ANTHROPIC_AUTH_TOKEN / ANTHROPIC_BASE_URL —— 那是 Claude Code 自己用的环境变量，
+    # 复用它会把「Anthropic 的 Key + MiniMax 的地址」这种错配配置带进来，报错还很难查。
     anthropic:
-      api-key: ${MINIMAX_API_KEY:${ANTHROPIC_AUTH_TOKEN:}}
-      base-url: ${MINIMAX_BASE_URL:${ANTHROPIC_BASE_URL:https://api.minimaxi.com/anthropic}}
+      api-key: ${MINIMAX_API_KEY:} # 仓库里只存占位符，真实 Key 见 application-local.yaml
+      base-url: ${MINIMAX_BASE_URL:https://api.minimaxi.com/anthropic}
       chat:
         options:
           model: ${MINIMAX_MODEL:MiniMax-M3}

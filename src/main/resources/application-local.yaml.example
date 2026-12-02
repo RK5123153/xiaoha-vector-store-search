@@ -1,0 +1,37 @@
+# ==============================================================================
+# 本地敏感配置模板 —— 复制成 application-local.yaml 后再填自己的 Key
+# ==============================================================================
+# 用法：
+#   cp src/main/resources/application-local.yaml.example src/main/resources/application-local.yaml
+#   然后把下面的占位符替换成真实 Key。
+#
+# application-local.yaml 已被 .gitignore 忽略，不会被提交到仓库；
+# 这份 .example 模板才会入库，用于告诉别人「本地配置该长什么样」。
+#
+# ---- 不想落盘？直接用环境变量，一个文件都不用建 --------------------------------
+#   export DASHSCOPE_API_KEY=...            # 阿里云百炼（向量模型 embedding）
+#   export DASHSCOPE_BASE_URL=...           # 可选，业务空间专属域名
+#   export MINIMAX_API_KEY=...              # MiniMax（对话模型）
+#   export MINIMAX_BASE_URL=...             # 可选，默认 https://api.minimaxi.com/anthropic
+#   export MINIMAX_MODEL=...                # 可选，默认 MiniMax-M3
+#
+# ---- 优先级 ------------------------------------------------------------------
+#   Key 写成 ${环境变量:默认Key} 的形式，所以环境变量优先级高于这里的默认值：
+#     环境变量 > 本文件里的默认 Key > 空（启动即报错，不会带着空 Key 跑到线上）
+#   另外 Spring 的标准环境变量名同样生效，且优先级最高：
+#     SPRING_AI_OPENAI_API_KEY / SPRING_AI_ANTHROPIC_API_KEY
+#
+# ---- 安全提示 --------------------------------------------------------------
+#   * 别把 Key 写进 application.yaml —— 那个文件是要提交的。
+#   * 提交前仓库自带 pre-commit 钩子会扫描暂存区，发现疑似 Key 会拦截提交；
+#     启用方式：git config core.hooksPath .githooks
+#   * Key 一旦提交过，即使后来删掉也还在 git 历史里，只能改 Key + 重写历史。
+# ==============================================================================
+spring:
+  ai:
+    openai:
+      # 阿里云百炼 API Key（业务空间级），只用于向量模型 embedding，额度有限
+      api-key: ${DASHSCOPE_API_KEY:<在此填入你的百炼 API Key>}
+    anthropic:
+      # MiniMax API Key（Anthropic 兼容接口），用于对话模型
+      api-key: ${MINIMAX_API_KEY:<在此填入你的 MiniMax API Key>}

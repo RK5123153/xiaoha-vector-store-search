@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# pre-commit 钩子：扫描暂存区，阻止把 API Key / 密钥提交进仓库
+# ==============================================================================
+# 启用（每个开发者本地执行一次）：
+#   git config core.hooksPath .githooks
+#
+# 原理：只看本次「新增」的行（staged diff 的 + 行），不重复报警历史内容。
+# 误报时可以强制跳过：git commit --no-verify
+# ==============================================================================
+set -uo pipefail
+
+# 已知密钥格式 + 通用 key=value 形式
+PATTERNS="sk-[A-Za-z0-9._-]{32,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(api[-_]?key|secret[-_]?key|password|access[-_]?token|auth[-_]?token)[\"']?[[:space:]]*[:=][[:space:]]*[\"']?[A-Za-z0-9._-]{32,}"
+
+status=0
+
+while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    hits=$(git diff --cached --no-color -U0 -- "$file" \
+        | grep -E '^\+[^+]' \
+        | grep -nE "$PATTERNS" || true)
+    if [ -n "$hits" ]; then
+        echo "❌ [$file] 新增内容里疑似包含密钥："
+        printf '%s\n' "$hits" | sed 's/^/      /'
+        status=1
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACM)
+
+if [ "$status" -ne 0 ]; then
+    echo
+    echo "请改用环境变量注入，或把 Key 写进 src/main/resources/application-local.yaml（已被 .gitignore 忽略）。"
+    echo "确认是误报时可执行：git commit --no-verify"
+fi
+
+exit "$status"
